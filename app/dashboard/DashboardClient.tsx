@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import TransactionForm from "./TransactionForm";
 import {
   AccountBalance,
@@ -10,7 +10,7 @@ import {
   TransactionType,
   TrendItem,
 } from "./types";
-import { currentDateISO, dayFormat, formatIDR, monthFormat } from "./utils";
+import { dayFormat, formatIDR, monthFormat, toISODate, toISOMonth } from "./utils";
 
 const quickActions = [
   "Catat Pemasukan",
@@ -21,6 +21,8 @@ const quickActions = [
 
 export default function DashboardClient() {
   const [transactions, setTransactions] = useState<CashTransaction[]>([]);
+  const [todayISO, setTodayISO] = useState("");
+  const [currentMonthKey, setCurrentMonthKey] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [formError, setFormError] = useState("");
   const [formData, setFormData] = useState<TransactionFormData>({
@@ -29,8 +31,25 @@ export default function DashboardClient() {
     account: "",
     amount: "",
     type: "in" as TransactionType,
-    dateISO: currentDateISO(),
+    dateISO: "",
   });
+
+  useEffect(() => {
+    const now = new Date();
+    const nextISODate = toISODate(now);
+    setTodayISO(nextISODate);
+    setCurrentMonthKey(toISOMonth(now));
+    setFormData((previous) => {
+      if (previous.dateISO) {
+        return previous;
+      }
+
+      return {
+        ...previous,
+        dateISO: nextISODate,
+      };
+    });
+  }, []);
 
   const accountBalances = useMemo(() => {
     const accountMap = new Map<string, AccountBalance>();
@@ -60,26 +79,34 @@ export default function DashboardClient() {
     return [...accountMap.values()].sort((a, b) => a.account.localeCompare(b.account));
   }, [transactions]);
 
-  const thisMonthKey = new Date().toISOString().slice(0, 7);
-
   const monthlyIncome = useMemo(
     () =>
-      transactions
-        .filter((transaction) => {
-          return transaction.type === "in" && transaction.dateISO.startsWith(thisMonthKey);
-        })
-        .reduce((sum, transaction) => sum + transaction.amount, 0),
-    [thisMonthKey, transactions],
+      currentMonthKey
+        ? transactions
+            .filter((transaction) => {
+              return (
+                transaction.type === "in" &&
+                transaction.dateISO.startsWith(currentMonthKey)
+              );
+            })
+            .reduce((sum, transaction) => sum + transaction.amount, 0)
+        : 0,
+    [currentMonthKey, transactions],
   );
 
   const monthlyExpense = useMemo(
     () =>
-      transactions
-        .filter((transaction) => {
-          return transaction.type === "out" && transaction.dateISO.startsWith(thisMonthKey);
-        })
-        .reduce((sum, transaction) => sum + transaction.amount, 0),
-    [thisMonthKey, transactions],
+      currentMonthKey
+        ? transactions
+            .filter((transaction) => {
+              return (
+                transaction.type === "out" &&
+                transaction.dateISO.startsWith(currentMonthKey)
+              );
+            })
+            .reduce((sum, transaction) => sum + transaction.amount, 0)
+        : 0,
+    [currentMonthKey, transactions],
   );
 
   const netCashFlow = monthlyIncome - monthlyExpense;
@@ -120,9 +147,9 @@ export default function DashboardClient() {
   );
 
   const cashflowTrend = useMemo<TrendItem[]>(() => {
-    const now = new Date();
+    const baseDate = todayISO ? new Date(`${todayISO}T00:00:00`) : new Date("2026-01-01T00:00:00");
     const months = Array.from({ length: 6 }, (_, index) => {
-      const date = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
+      const date = new Date(baseDate.getFullYear(), baseDate.getMonth() - (5 - index), 1);
       const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 
       return {
@@ -156,7 +183,7 @@ export default function DashboardClient() {
       income: Math.round((month.income / peak) * 100),
       expense: Math.round((month.expense / peak) * 100),
     }));
-  }, [transactions]);
+  }, [todayISO, transactions]);
 
   const recentTransactions = useMemo(
     () =>
@@ -221,7 +248,7 @@ export default function DashboardClient() {
       account,
       amount: "",
       type: formData.type,
-      dateISO: currentDateISO(),
+      dateISO: todayISO || formData.dateISO,
     });
     setShowForm(false);
   };

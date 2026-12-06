@@ -15,4 +15,6 @@ export const formatIDR = (value: number) =>
     maximumFractionDigits: 0,
   }).format(value);
 
-export const currentDateISO = () => new Date().toISOString().slice(0, 10);
+export const toISODate = (date: Date) => date.toISOString().slice(0, 10);
+
+export const toISOMonth = (date: Date) => date.toISOString().slice(0, 7);
