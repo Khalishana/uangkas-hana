@@ -5,9 +5,10 @@ type TransactionFormProps = {
   formData: TransactionFormData;
   formError: string;
   knownAccounts: string[];
+  isSubmitting: boolean;
   onChange: (field: keyof TransactionFormData, value: string) => void;
   onTypeChange: (type: TransactionType) => void;
-  onSubmit: () => void;
+  onSubmit: () => Promise<void>;
   onCancel: () => void;
 };
 
@@ -16,6 +17,7 @@ export default function TransactionForm({
   formData,
   formError,
   knownAccounts,
+  isSubmitting,
   onChange,
   onTypeChange,
   onSubmit,
@@ -29,7 +31,7 @@ export default function TransactionForm({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit();
+        void onSubmit();
       }}
       className="mt-6 grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2"
     >
@@ -40,6 +42,7 @@ export default function TransactionForm({
       <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
         <span>Judul</span>
         <input
+          disabled={isSubmitting}
           type="text"
           value={formData.title}
           onChange={(event) => onChange("title", event.target.value)}
@@ -51,6 +54,7 @@ export default function TransactionForm({
       <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
         <span>Kategori</span>
         <input
+          disabled={isSubmitting}
           type="text"
           value={formData.category}
           onChange={(event) => onChange("category", event.target.value)}
@@ -62,6 +66,7 @@ export default function TransactionForm({
       <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
         <span>Jenis</span>
         <select
+          disabled={isSubmitting}
           value={formData.type}
           onChange={(event) => onTypeChange(event.target.value as TransactionType)}
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 outline-none ring-cyan-300 focus:ring"
@@ -74,6 +79,7 @@ export default function TransactionForm({
       <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
         <span>Akun</span>
         <input
+          disabled={isSubmitting}
           type="text"
           list="known-accounts"
           value={formData.account}
@@ -91,6 +97,7 @@ export default function TransactionForm({
       <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
         <span>Nominal</span>
         <input
+          disabled={isSubmitting}
           type="number"
           min={1}
           value={formData.amount}
@@ -103,6 +110,7 @@ export default function TransactionForm({
       <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
         <span>Tanggal</span>
         <input
+          disabled={isSubmitting}
           type="date"
           value={formData.dateISO}
           onChange={(event) => onChange("dateISO", event.target.value)}
@@ -114,12 +122,14 @@ export default function TransactionForm({
 
       <div className="flex flex-wrap gap-2 sm:col-span-2">
         <button
+          disabled={isSubmitting}
           type="submit"
           className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700"
         >
-          Simpan Transaksi
+          {isSubmitting ? "Menyimpan..." : "Simpan Transaksi"}
         </button>
         <button
+          disabled={isSubmitting}
           type="button"
           onClick={onCancel}
           className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
