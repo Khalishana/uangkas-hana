@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import TransactionForm from "./TransactionForm";
+import { createTransaction, fetchTransactions } from "./transactions.repo";
 import {
   AccountBalance,
   CashTransaction,
@@ -21,6 +22,9 @@ const quickActions = [
 
 export default function DashboardClient() {
   const [transactions, setTransactions] = useState<CashTransaction[]>([]);
+  const [isLoadingTransactions, setIsLoadingTransactions] = useState(true);
+  const [isSavingTransaction, setIsSavingTransaction] = useState(false);
+  const [syncError, setSyncError] = useState("");
   const [todayISO, setTodayISO] = useState("");
   const [currentMonthKey, setCurrentMonthKey] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -49,6 +53,40 @@ export default function DashboardClient() {
         dateISO: nextISODate,
       };
     });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadTransactions = async () => {
+      try {
+        const rows = await fetchTransactions();
+        if (!active) {
+          return;
+        }
+
+        setTransactions(rows);
+        setSyncError("");
+      } catch (error) {
+        if (!active) {
+          return;
+        }
+
+        const message =
+          error instanceof Error ? error.message : "Gagal memuat data transaksi.";
+        setSyncError(message);
+      } finally {
+        if (active) {
+          setIsLoadingTransactions(false);
+        }
+      }
+    };
+
+    void loadTransactions();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const accountBalances = useMemo(() => {
@@ -80,32 +118,38 @@ export default function DashboardClient() {
   }, [transactions]);
 
   const monthlyIncome = useMemo(
-    () =>
-      currentMonthKey
-        ? transactions
-            .filter((transaction) => {
-              return (
-                transaction.type === "in" &&
-                transaction.dateISO.startsWith(currentMonthKey)
-              );
-            })
-            .reduce((sum, transaction) => sum + transaction.amount, 0)
-        : 0,
+    () => {
+      if (!currentMonthKey) {
+        return 0;
+      }
+
+      return transactions
+        .filter((transaction) => {
+          return (
+            transaction.type === "in" &&
+            transaction.dateISO.startsWith(currentMonthKey)
+          );
+        })
+        .reduce((sum, transaction) => sum + transaction.amount, 0);
+    },
     [currentMonthKey, transactions],
   );
 
   const monthlyExpense = useMemo(
-    () =>
-      currentMonthKey
-        ? transactions
-            .filter((transaction) => {
-              return (
-                transaction.type === "out" &&
-                transaction.dateISO.startsWith(currentMonthKey)
-              );
-            })
-            .reduce((sum, transaction) => sum + transaction.amount, 0)
-        : 0,
+    () => {
+      if (!currentMonthKey) {
+        return 0;
+      }
+
+      return transactions
+        .filter((transaction) => {
+          return (
+            transaction.type === "out" &&
+            transaction.dateISO.startsWith(currentMonthKey)
+          );
+        })
+        .reduce((sum, transaction) => sum + transaction.amount, 0);
+    },
     [currentMonthKey, transactions],
   );
 
@@ -212,7 +256,7 @@ export default function DashboardClient() {
     setFormData((previous) => ({ ...previous, type }));
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     setFormError("");
 
     const title = formData.title.trim();
@@ -230,8 +274,7 @@ export default function DashboardClient() {
       return;
     }
 
-    const newTransaction: CashTransaction = {
-      id: crypto.randomUUID(),
+    const newTransaction: Omit<CashTransaction, "id"> = {
       title,
       category,
       account,
@@ -240,7 +283,19 @@ export default function DashboardClient() {
       dateISO: formData.dateISO,
     };
 
-    setTransactions((previous) => [newTransaction, ...previous]);
+    setIsSavingTransaction(true);
+
+    try {
+      const savedTransaction = await createTransaction(newTransaction);
+      setTransactions((previous) => [savedTransaction, ...previous]);
+      setSyncError("");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Gagal menyimpan transaksi.";
+      setFormError(message);
+      setIsSavingTransaction(false);
+      return;
+    }
 
     setFormData({
       title: "",
@@ -250,7 +305,89 @@ export default function DashboardClient() {
       type: formData.type,
       dateISO: todayISO || formData.dateISO,
     });
+    setIsSavingTransaction(false);
     setShowForm(false);
+  };
+
+  const renderRecentTransactions = () => {
+    if (isLoadingTransactions) {
+      return (
+        <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
+          Memuat transaksi dari Supabase...
+        </p>
+      );
+    }
+
+    if (recentTransactions.length === 0) {
+      return (
+        <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
+          Belum ada transaksi. Tambahkan transaksi pertama kamu untuk melihat daftar terbaru.
+        </p>
+      );
+    }
+
+    return (
+      <div className="mt-4 space-y-3">
+        {recentTransactions.map((transaction) => (
+          <div
+            key={transaction.id}
+            className="flex items-center justify-between rounded-xl border border-slate-100 bg-white px-4 py-3"
+          >
+            <div>
+              <p className="text-sm font-semibold text-slate-800">{transaction.title}</p>
+              <p className="text-xs text-slate-500">
+                {transaction.category} • {transaction.account} • {dayFormat.format(new Date(transaction.dateISO))}
+              </p>
+            </div>
+            <p
+              className={`text-sm font-bold ${
+                transaction.type === "in" ? "text-emerald-600" : "text-rose-600"
+              }`}
+            >
+              {transaction.type === "in" ? "+" : "-"}
+              {formatIDR(transaction.amount)}
+            </p>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const renderAccountBalances = () => {
+    if (isLoadingTransactions) {
+      return (
+        <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
+          Menghitung saldo akun...
+        </p>
+      );
+    }
+
+    if (accountBalances.length === 0) {
+      return (
+        <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
+          Belum ada akun aktif. Saat kamu menambahkan transaksi, akun akan dibuat otomatis.
+        </p>
+      );
+    }
+
+    return (
+      <div className="mt-4 space-y-3">
+        {accountBalances.map((account) => (
+          <div
+            key={account.account}
+            className="rounded-xl border border-slate-100 bg-white px-4 py-3"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-sm font-semibold text-slate-800">{account.account}</p>
+              <p className="text-sm font-bold text-slate-900">{formatIDR(account.balance)}</p>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Update {dayFormat.format(new Date(account.latestDateISO))}
+            </p>
+          </div>
+        ))}
+      </div>
+    );
   };
 
   return (
@@ -301,9 +438,16 @@ export default function DashboardClient() {
             onChange={updateFormField}
             onTypeChange={updateFormType}
             onSubmit={handleSubmit}
+            isSubmitting={isSavingTransaction}
             onCancel={() => setShowForm(false)}
           />
         </header>
+
+        {syncError && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            Gagal sinkron ke Supabase: {syncError}
+          </div>
+        )}
 
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {summaryCards.map((card, index) => (
@@ -399,61 +543,12 @@ export default function DashboardClient() {
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <article className="dash-enter rounded-3xl border border-white/70 bg-white/80 p-5 shadow-sm backdrop-blur sm:p-6">
             <h2 className="text-lg font-semibold text-slate-900">Transaksi Terbaru</h2>
-            {recentTransactions.length === 0 ? (
-              <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
-                Belum ada transaksi. Tambahkan transaksi pertama kamu untuk melihat daftar terbaru.
-              </p>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {recentTransactions.map((transaction) => (
-                  <div
-                    key={transaction.id}
-                    className="flex items-center justify-between rounded-xl border border-slate-100 bg-white px-4 py-3"
-                  >
-                    <div>
-                      <p className="text-sm font-semibold text-slate-800">{transaction.title}</p>
-                      <p className="text-xs text-slate-500">
-                        {transaction.category} • {transaction.account} • {dayFormat.format(new Date(transaction.dateISO))}
-                      </p>
-                    </div>
-                    <p
-                      className={`text-sm font-bold ${
-                        transaction.type === "in" ? "text-emerald-600" : "text-rose-600"
-                      }`}
-                    >
-                      {transaction.type === "in" ? "+" : "-"}
-                      {formatIDR(transaction.amount)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
+            {renderRecentTransactions()}
           </article>
 
           <article className="dash-enter rounded-3xl border border-white/70 bg-white/80 p-5 shadow-sm backdrop-blur sm:p-6">
             <h2 className="text-lg font-semibold text-slate-900">Saldo Per Akun</h2>
-            {accountBalances.length === 0 ? (
-              <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
-                Belum ada akun aktif. Saat kamu menambahkan transaksi, akun akan dibuat otomatis.
-              </p>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {accountBalances.map((account) => (
-                  <div
-                    key={account.account}
-                    className="rounded-xl border border-slate-100 bg-white px-4 py-3"
-                  >
-                    <div className="flex items-center justify-between gap-4">
-                      <p className="text-sm font-semibold text-slate-800">{account.account}</p>
-                      <p className="text-sm font-bold text-slate-900">{formatIDR(account.balance)}</p>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Update {dayFormat.format(new Date(account.latestDateISO))}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
+            {renderAccountBalances()}
           </article>
         </section>
       </main>
